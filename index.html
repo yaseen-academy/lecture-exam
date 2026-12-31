@@ -94,8 +94,12 @@ const get=(k,d)=>{try{return JSON.parse(localStorage.getItem('mz_'+k))??d}catch{
 /* S = {name, id, pid, start, pick:{رقم السؤال: الاختيار}} */
 let S=get('s',null),last=null,shown='',busy=0,next=0,msg='';
 const save=()=>put('s',S);
+/* الرئيسية بتظهر الأول دايمًا. ولو الصفحة عملت ريفريش في نص الامتحان بيكمل من مكانه */
+let inside=false;try{inside=sessionStorage.getItem('mz_in')==='1'&&!!S}catch{}
+const go=v=>{inside=v;shown='';next=0;try{v?sessionStorage.setItem('mz_in','1'):sessionStorage.removeItem('mz_in')}catch{}frame();scrollTo(0,0)};
+document.querySelector('.logo').onclick=e=>{e.preventDefault();go(false)};
 $('nm').value=get('name','');
-$('f').onsubmit=e=>{e.preventDefault();const n=$('nm').value.trim();if(!n){$('er').textContent='اكتب اسمك الأول';return}$('er').textContent='';put('name',n);S={name:n,pick:{}};save();shown='';next=0;scrollTo(0,0)};
+$('f').onsubmit=e=>{e.preventDefault();const n=$('nm').value.trim();if(!n){$('er').textContent='اكتب اسمك الأول';return}$('er').textContent='';put('name',n);if(!S||S.name!==n){S={name:n,pick:{}};save()}go(true)};
 async function sync(){
   if(busy||!S)return;busy=1;let wait=2500;const me=S;
   try{
@@ -114,9 +118,9 @@ async function pick(i,c){
   for(let n=0;n<5;n++){try{const r=await api({do:'answer',id:me.id,pid:me.pid,i,c});if(!r.error||r.error!=='server')return}catch{}await new Promise(z=>setTimeout(z,350))}}
 const set=(k,h)=>{if(shown!==k){shown=k;$('ex').innerHTML=h;return 1}};
 function frame(){
-  $('home').hidden=!!S;$('exam').hidden=!S;if(!S)return;
+  const on=!!S&&inside;$('home').hidden=on;$('exam').hidden=!on;if(!on){const b=S&&S.name===$('nm').value.trim()?'كمّل الامتحان':'ادخل الامتحان',f=$('f').querySelector('.btn');if(f.textContent!==b)f.textContent=b;return}
   if(!S.pid||!S.start){
-    set('lob',`<div class="card in"><svg viewBox="30 0 250 330" role="img" aria-label="روبوت"><path d="M66 224q-34 60 14 118" fill="none" stroke="#17130c" stroke-width="20" stroke-linecap="round"/><rect x="70" y="200" width="176" height="230" rx="38" fill="#ffc629"/><path d="M200 200h8a38 38 0 0 1 38 38v192h-46z" fill="#e0a800"/><rect x="138" y="176" width="40" height="30" fill="#17130c"/><rect x="60" y="60" width="196" height="124" rx="44" fill="#fff"/><path d="M212 60a44 44 0 0 1 44 44v36a44 44 0 0 1-44 44h-10V60z" fill="#dcdcdc"/><rect x="82" y="86" width="152" height="72" rx="32" fill="#17130c"/><circle cx="126" cy="122" r="13" fill="#ffc629"/><circle cx="190" cy="122" r="13" fill="#ffc629"/><path d="M158 60V32" stroke="#17130c" stroke-width="8"/><circle cx="158" cy="26" r="13" fill="#ffc629"/><path d="M108 262h100M108 290h64" stroke="#17130c" stroke-width="10" stroke-linecap="round"/></svg><p class="tag">${esc(S.name)}</p><h2 id="lh"></h2><p id="lp" style="margin:10px 0 20px"></p><button class="btn gray" id="ch">غيّر الاسم</button></div>`)&&($('ch').onclick=()=>{S=null;save();shown=''});
+    set('lob',`<div class="card in"><svg viewBox="30 0 250 330" role="img" aria-label="روبوت"><path d="M66 224q-34 60 14 118" fill="none" stroke="#17130c" stroke-width="20" stroke-linecap="round"/><rect x="70" y="200" width="176" height="230" rx="38" fill="#ffc629"/><path d="M200 200h8a38 38 0 0 1 38 38v192h-46z" fill="#e0a800"/><rect x="138" y="176" width="40" height="30" fill="#17130c"/><rect x="60" y="60" width="196" height="124" rx="44" fill="#fff"/><path d="M212 60a44 44 0 0 1 44 44v36a44 44 0 0 1-44 44h-10V60z" fill="#dcdcdc"/><rect x="82" y="86" width="152" height="72" rx="32" fill="#17130c"/><circle cx="126" cy="122" r="13" fill="#ffc629"/><circle cx="190" cy="122" r="13" fill="#ffc629"/><path d="M158 60V32" stroke="#17130c" stroke-width="8"/><circle cx="158" cy="26" r="13" fill="#ffc629"/><path d="M108 262h100M108 290h64" stroke="#17130c" stroke-width="10" stroke-linecap="round"/></svg><p class="tag">${esc(S.name)}</p><h2 id="lh"></h2><p id="lp" style="margin:10px 0 20px"></p><button class="btn gray" id="ch">غيّر الاسم</button> <button class="btn gray" id="hm">الصفحة الرئيسية</button></div>`)&&($('ch').onclick=()=>{S=null;save();go(false)},$('hm').onclick=()=>go(false));
     $('lh').textContent='اسمك اتسجل';
     $('lp').textContent=msg||(S.pid&&last&&last.count?`دخل ${+last.count} لحد دلوقتي. أول سؤال هيظهر هنا.`:'سيب الصفحة مفتوحة، أول سؤال هيظهر هنا.');
     if(Date.now()>next)sync();return}
@@ -124,8 +128,8 @@ function frame(){
   if(p.k==='wait'){set('w','<div class="card in"><h2>أول سؤال بعد</h2><p class="num" id="cd"></p></div>');$('cd').textContent=Math.ceil(-p.t/1000);return}
   if(!fit){if(!busy&&Date.now()>next-2200)sync();if(p.k==='q'||!shown||shown==='w')set('load'+p.k+p.i,'<div class="card"><p>السؤال نازل...</p></div>');return}
   if(p.k==='end'){
-    const end=`<div class="card"><div class="res"><p class="tag">${esc(S.name)}</p><h2>${+last.right||0} صح من ${N}</h2><p class="num">${+last.score||0}</p><h3>${last.rank?`ترتيبك ${+last.rank} من ${+last.count}`:''}</h3></div><ol class="rank">${rankHTML(last.top||[])}</ol></div>`;
-    set('end'+(last.score||0)+last.rank,end);if(Date.now()>next+4000)sync();return}
+    const end=`<div class="card"><div class="res"><p class="tag">${esc(S.name)}</p><h2>${+last.right||0} صح من ${N}</h2><p class="num">${+last.score||0}</p><h3>${last.rank?`ترتيبك ${+last.rank} من ${+last.count}`:''}</h3></div><ol class="rank">${rankHTML(last.top||[])}</ol><button class="btn gray" id="hm" style="margin-top:20px">الصفحة الرئيسية</button></div>`;
+    set('end'+(last.score||0)+last.rank,end)&&($('hm').onclick=()=>go(false));if(Date.now()>next+4000)sync();return}
   const m=S.pick[p.i],r=p.k==='r',mine=last.mine,ch=r&&mine?mine.c:m;
   if(set(p.k+p.i+(m===undefined?'':'m'),`<div class="top"><span>سؤال ${p.i+1} من ${N}${r?` · معاك ${+last.score||0}`:''}</span><div class="clock" id="clk"></div></div><div class="track"><i id="trk"></i></div><div class="card"><p class="qt">${esc(at.q)}</p><div class="ops">${at.o.map((x,j)=>`<button data-j="${j}" ${r||m!==undefined?'disabled':''} class="${r&&j===at.a?'ok':ch===j?(r?'bad':'me'):''}"><i>${'أبجد'[j]}</i><span>${esc(x)}</span></button>`).join('')}</div>${r?`<div class="why" role="status"><b>${!mine?(m===undefined?'الوقت خلص':'إجابتك ما وصلتش في وقتها'):mine.p?`صح، +${+mine.p}`:'غلط'}</b><br>${esc(at.w)}</div>`:m!==undefined?'<div class="why" role="status">إجابتك اتسجلت.</div>':''}</div>`)){
     if(r)$('ex').querySelector('.why').scrollIntoView({block:'nearest',behavior:'smooth'});else if(m===undefined)scrollTo(0,0);
@@ -134,7 +138,7 @@ function frame(){
 setInterval(frame,120);frame();
 const W=['RESEARCH','EVIDENCE','QUESTION','CITATION'];let w=0;
 $('flaps').innerHTML=[...W[0]].map(c=>`<div class="flap"><span>${c}</span></div>`).join('');
-if(!matchMedia('(prefers-reduced-motion:reduce)').matches)setInterval(()=>{if(document.hidden||S)return;w=(w+1)%W.length;[...$('flaps').children].forEach((f,i)=>setTimeout(()=>{f.firstChild.textContent=W[w][i];f.classList.remove('go');void f.offsetWidth;f.classList.add('go')},i*85))},4200);
+if(!matchMedia('(prefers-reduced-motion:reduce)').matches)setInterval(()=>{if(document.hidden||(S&&inside))return;w=(w+1)%W.length;[...$('flaps').children].forEach((f,i)=>setTimeout(()=>{f.firstChild.textContent=W[w][i];f.classList.remove('go');void f.offsetWidth;f.classList.add('go')},i*85))},4200);
 
 }
 </script>
