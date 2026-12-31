@@ -1,9 +1,11 @@
 // كل حاجة مهمة هنا على السيرفر: الأسئلة والإجابات والوقت والنقط. صفحة الطلبة ما فيهاش ولا إجابة.
-// محتاج Upstash Redis مربوط بالمشروع، ومتغير HOST_PIN (8 حروف أو أكتر).
+// محتاج Upstash Redis مربوط بالمشروع، ولتغيير الرقم السري ضيف متغير HOST_PIN (8 حروف أو أكتر).
 const crypto = require('crypto');
 const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
 const PIN = process.env.HOST_PIN || '';
+// بصمة الرقم السري بس، مش الرقم نفسه. HOST_PIN لو موجود بيلغيها
+const SALT = '1b085524d82cbcded74d3608', HASH = '20b4ffe72d70837d0797397d5ea7210cfdc52184df6a32988b7318683e9c529e';
 const T = 30000, G = 9000, STEP = T + G, TTL = 86400;
 
 // الأسئلة متشفرة base64 عشان ما تتقريش بالعين من المستودع. شكلها بعد الفك: [السؤال, الاختيارات, رقم الصح من صفر, الشرح]
@@ -125,6 +127,11 @@ async function redis(...cmds) {
 }
 const rid = n => crypto.randomBytes(n || 9).toString('hex');
 const same = (a, b) => { const h = x => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
+const goodPin = v => {
+  v = String(v || '').trim().slice(0, 64);
+  if (PIN.length >= 8) return same(v, PIN);
+  return same(crypto.scryptSync(v.toLowerCase(), SALT, 32, { N: 16384, r: 8, p: 1 }).toString('hex'), HASH);
+};
 const state = async () => { const [s] = await redis(['GET', 'game']); return s ? JSON.parse(s) : null; };
 
 // إحنا فين دلوقتي؟ والسؤال بيخرج من غير الإجابة طول ما الوقت شغال
@@ -148,12 +155,12 @@ const pts = v => { if (!v) return null; const [c, p] = v.split(':'); return { c:
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const out = (o, c = 200) => res.status(c).json({ ...o, now: Date.now(), T, G, N: Q.length });
-  if (!URL_ || !TOKEN) return out({ ready: false, redis: false, pin: PIN.length >= 8 });
+  if (!URL_ || !TOKEN) return out({ ready: false, redis: false, pin: true });
   try {
     /* ---------- الطلبة ---------- */
     if (req.method === 'GET') {
       const g = await state(), at = where(g), pid = String(req.query.pid || '').slice(0, 40);
-      const o = { ready: true, redis: true, pin: PIN.length >= 8, game: g, at };
+      const o = { ready: true, redis: true, pin: true, game: g, at };
       if (!g) return out(o);
       const [count, name] = await redis(['HLEN', 'n:' + g.id], ['HGET', 'n:' + g.id, pid || '-']);
       o.count = count; o.joined = !!name;
@@ -194,10 +201,9 @@ module.exports = async (req, res) => {
 
     /* ---------- ياسين ---------- */
     if (b.do === 'login') {
-      if (PIN.length < 8) return out({ error: 'nopin' }, 403);
       const [n] = await redis(['GET', 'badpin']);
       if (+n >= 20) return out({ error: 'wait' }, 429);
-      if (!same(b.pin || '', PIN)) { await redis(['INCR', 'badpin'], ['EXPIRE', 'badpin', 300]); return out({ error: 'pin' }, 403); }
+      if (!goodPin(b.pin)) { await redis(['INCR', 'badpin'], ['EXPIRE', 'badpin', 300]); return out({ error: 'pin' }, 403); }
       const key = rid(24);
       await redis(['SET', 'key:' + key, '1', 'EX', TTL * 3]);
       if (!await state()) await redis(['SET', 'game', JSON.stringify({ id: rid(), start: 0 }), 'EX', TTL * 3]);
