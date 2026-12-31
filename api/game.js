@@ -158,11 +158,11 @@ module.exports = async (req, res) => {
       const [count, name] = await redis(['HLEN', 'n:' + g.id], ['HGET', 'n:' + g.id, pid || '-']);
       o.count = count; o.joined = !!name;
       if (name && (at.k === 'r' || at.k === 'end')) {
-        const mine = at.k === 'r' ? ['HGET', 'a:' + g.id, pid + ':' + at.i] : ['HMGET', 'a:' + g.id, ...Q.map((_, i) => pid + ':' + i)];
+        const mine = at.k === 'r' ? ['HGET', 'a:' + g.id + ':' + at.i, pid] : ['HGET', 'r:' + g.id, pid];
         const [sc, rk, m] = await redis(['ZSCORE', 's:' + g.id, pid], ['ZREVRANK', 's:' + g.id, pid], mine);
         o.score = Math.floor(+sc || 0); o.rank = rk === null ? null : rk + 1;
         if (at.k === 'r') o.mine = pts(m);
-        else { o.right = m.filter(x => x && pts(x).p > 0).length; o.top = await top(g, pid); }
+        else { o.right = +m || 0; o.top = await top(g, pid); }
       }
       return out(o);
     }
@@ -185,10 +185,10 @@ module.exports = async (req, res) => {
       const [known] = await redis(['HEXISTS', 'n:' + g.id, pid]);
       if (!known) return out({ error: 'player' }, 403);
       const left = Math.max(0, T - el), p = c === Q[i][2] ? 50 + Math.round(50 * left / T) : 0;
-      const [first] = await redis(['HSETNX', 'a:' + g.id, pid + ':' + i, c + ':' + p], ['EXPIRE', 'a:' + g.id, TTL]);
+      const [first] = await redis(['HSETNX', 'a:' + g.id + ':' + i, pid, c + ':' + p + ':' + Math.min(el, T)], ['EXPIRE', 'a:' + g.id + ':' + i, TTL]);
       if (!first) return out({ ok: 1 });
       // الكسر الصغير بيفصل بين اتنين نقطهم متساوية
-      if (p) await redis(['ZINCRBY', 's:' + g.id, p + left / 1e7, pid]);
+      if (p) await redis(['ZINCRBY', 's:' + g.id, p + left / 1e7, pid], ['HINCRBY', 'r:' + g.id, pid, 1], ['EXPIRE', 'r:' + g.id, TTL]);
       return out({ ok: 1 }); // من غير ما نقوله صح ولا غلط قبل ما الوقت يخلص
     }
 
@@ -210,11 +210,19 @@ module.exports = async (req, res) => {
     if (b.do === 'start' && g && !g.start) g.start = Date.now() + 5000;
     if (b.do === 'new' || b.do === 'start') { if (g) await redis(['SET', 'game', JSON.stringify(g), 'EX', TTL * 3]); }
     if (b.do === 'kick' && g) { const p = String(b.pid || ''); await redis(['HDEL', 'n:' + g.id, p], ['ZREM', 's:' + g.id, p]); }
+    if (b.do === 'stop' && g && g.start) { g.start = Date.now() - END - 1; await redis(['SET', 'game', JSON.stringify(g), 'EX', TTL * 3]); }
     const at = where(g), o = { game: g, at };
-    if (g) {
+    if (b.bank) o.bank = Q;
+    if (g && b.full) { // لوحة ياسين: كل الأسامي والنقط، وإجابات الأسئلة اللي طلبها
+      const qs = (Array.isArray(b.qs) ? b.qs : []).map(Number).filter(i => i >= 0 && i < Q.length).slice(0, 20);
+      const [n, z, ...as] = await redis(['HGETALL', 'n:' + g.id], ['ZRANGE', 's:' + g.id, 0, -1, 'REV', 'WITHSCORES'], ...qs.map(i => ['HGETALL', 'a:' + g.id + ':' + i]));
+      o.names = {}; for (let i = 0; i < n.length; i += 2) o.names[n[i]] = n[i + 1];
+      o.score = []; for (let i = 0; i < z.length; i += 2) o.score.push([z[i], Math.floor(+z[i + 1])]);
+      o.ans = {}; qs.forEach((q, k) => { const a = as[k], l = []; for (let i = 0; i < a.length; i += 2) { const [c, p, el] = a[i + 1].split(':').map(Number); l.push([a[i], c, p, el]); } o.ans[q] = l; });
+      o.count = n.length / 2;
+    } else if (g) {
       if (at.k === 'lobby') { const [a] = await redis(['HGETALL', 'n:' + g.id]); o.people = []; for (let i = 0; i < a.length; i += 2) o.people.push([a[i], a[i + 1]]); o.count = o.people.length; }
       else { const [c] = await redis(['HLEN', 'n:' + g.id]); o.count = c; }
-      if (at.k === 'q') { const [n] = await redis(['HLEN', 'a:' + g.id]); o.answers = n; }
       if (at.k === 'r' || at.k === 'end') o.top = await top(g);
     }
     return out(o);
