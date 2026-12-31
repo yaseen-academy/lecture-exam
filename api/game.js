@@ -134,7 +134,11 @@ const goodPin = v => {
   if (PIN.length >= 8) return same(v, PIN);
   return same(crypto.scryptSync(v.toLowerCase(), SALT, 32, { N: 16384, r: 8, p: 1 }).toString('hex'), HASH);
 };
-const state = async () => { const [s] = await redis(['GET', 'game']); return s ? JSON.parse(s) : null; };
+// لو مفيش امتحان مفتوح بيفتح واحد جديد فاضي، والبداية من لوحة ياسين بس
+const state = async () => {
+  const [, s] = await redis(['SET', 'exam', JSON.stringify({ id: rid(), start: 0 }), 'EX', TTL * 3, 'NX'], ['GET', 'exam']);
+  return s ? JSON.parse(s) : null;
+};
 
 // إحنا فين دلوقتي؟ والسؤال بيخرج من غير الإجابة طول ما الوقت شغال
 function where(g) {
@@ -208,7 +212,7 @@ module.exports = async (req, res) => {
       if (!goodPin(b.pin)) { await redis(['INCR', 'badpin'], ['EXPIRE', 'badpin', 300]); return out({ error: 'pin' }, 403); }
       const key = rid(24);
       await redis(['SET', 'key:' + key, '1', 'EX', TTL * 3]);
-      if (!await state()) await redis(['SET', 'game', JSON.stringify({ id: rid(), start: 0 }), 'EX', TTL * 3]);
+      if (!await state()) await redis(['SET', 'exam', JSON.stringify({ id: rid(), start: 0 }), 'EX', TTL * 3]);
       return out({ key });
     }
     const key = String(b.key || '');
@@ -216,9 +220,9 @@ module.exports = async (req, res) => {
     let g = await state();
     if (b.do === 'new') g = { id: rid(), start: 0 };
     if (b.do === 'start' && g && !g.start) g.start = Date.now() + 5000;
-    if (b.do === 'new' || b.do === 'start') { if (g) await redis(['SET', 'game', JSON.stringify(g), 'EX', TTL * 3]); }
+    if (b.do === 'new' || b.do === 'start') { if (g) await redis(['SET', 'exam', JSON.stringify(g), 'EX', TTL * 3]); }
     if (b.do === 'kick' && g) { const p = String(b.pid || ''); await redis(['HDEL', 'n:' + g.id, p], ['ZREM', 's:' + g.id, p]); }
-    if (b.do === 'stop' && g && g.start) { g.start = Date.now() - END - 1; await redis(['SET', 'game', JSON.stringify(g), 'EX', TTL * 3]); }
+    if (b.do === 'stop' && g && g.start) { g.start = Date.now() - END - 1; await redis(['SET', 'exam', JSON.stringify(g), 'EX', TTL * 3]); }
     const at = where(g), o = { game: g, at };
     if (b.bank) o.bank = Q;
     if (g && b.full) { // لوحة ياسين: كل الأسامي والنقط، وإجابات الأسئلة اللي طلبها
