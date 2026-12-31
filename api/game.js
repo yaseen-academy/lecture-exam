@@ -1,8 +1,10 @@
 // كل حاجة مهمة هنا على السيرفر: الأسئلة والإجابات والوقت والنقط. صفحة الطلبة ما فيهاش ولا إجابة.
 // محتاج Upstash Redis مربوط بالمشروع، ولتغيير الرقم السري ضيف متغير HOST_PIN (8 حروف أو أكتر).
 const crypto = require('crypto');
-const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+// بيلاقي بيانات القاعدة حتى لو Vercel حط بادئة قبل الاسم
+const env = re => { const k = Object.keys(process.env).filter(k => re.test(k) && process.env[k]).sort((x, y) => x.length - y.length)[0]; return k && process.env[k]; };
+const URL_ = env(/(KV_REST_API_URL|REDIS_REST_URL)$/);
+const TOKEN = env(/(KV_REST_API_TOKEN|REDIS_REST_TOKEN)$/);
 const PIN = process.env.HOST_PIN || '';
 // بصمة الرقم السري بس، مش الرقم نفسه. HOST_PIN لو موجود بيلغيها
 const SALT = '1b085524d82cbcded74d3608', HASH = '20b4ffe72d70837d0797397d5ea7210cfdc52184df6a32988b7318683e9c529e';
